@@ -6,23 +6,19 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { 
-  MessageCircle, 
   Users, 
-  Heart, 
-  Gift, 
-  Settings,
   Plus,
   Search,
   Globe
 } from "lucide-react"
 import { useMyGroups } from "@/hooks"
 import { CreateGroupDialog } from "@/components/groups/create-group-dialog"
+import { GroupDetailsDialog } from "@/components/groups/group-details-dialog"
 
 interface ChatSidebarProps {
   selectedChat: string | null
   onSelectChat: (chatId: string, type: 'user' | 'group', name?: string) => void
   onShowDiscoverGroups: () => void
-  onShowProfile: () => void
 }
 
 interface DisplayItem {
@@ -34,75 +30,42 @@ interface DisplayItem {
   avatar: string
   isAdmin?: boolean
   isGroup?: boolean
+  // epoch ms for sorting by latest activity/message
+  latestAt?: number
 }
-
-const mockChats: DisplayItem[] = [
-  {
-    id: "penny-valeria-1",
-    name: "Penny Valeria",
-    lastMessage: "Hey! How's your LeetCode progress?",
-    time: "12:35 pm",
-    unread: true,
-    avatar: ""
-  },
-  {
-    id: "alex-chen",
-    name: "Alex Chen",
-    lastMessage: "Check out this dynamic programming solution...",
-    time: "11:20 am",
-    unread: false,
-    avatar: ""
-  },
-  {
-    id: "sarah-johnson",
-    name: "Sarah Johnson",
-    lastMessage: "Ready for today's daily challenge?",
-    time: "10:15 am",
-    unread: false,
-    avatar: "",
-    isAdmin: true
-  }
-]
 
 const filterTabs = [
   { id: "all", label: "All" },
-  { id: "unread", label: "Unread" },
-  { id: "groups", label: "My Groups" },
-  { id: "favorites", label: "Favorites" }
+  { id: "groups", label: "My Groups" }
 ]
 
-export function ChatSidebar({ selectedChat, onSelectChat, onShowDiscoverGroups, onShowProfile }: ChatSidebarProps) {
-  const [activeTab, setActiveTab] = useState("all")
+export function ChatSidebar({ selectedChat, onSelectChat, onShowDiscoverGroups }: ChatSidebarProps) {
+  const [activeTab, setActiveTab] = useState("groups")
   const [showCreateDialog, setShowCreateDialog] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
   const { myGroups, loading: groupsLoading, error: groupsError, refetch } = useMyGroups()
+  const [groupDialogOpen, setGroupDialogOpen] = useState(false)
+  const [groupDialogId, setGroupDialogId] = useState<string | null>(null)
 
   const getDisplayData = (): DisplayItem[] => {
-    const groupItems: DisplayItem[] = myGroups.map(group => ({
-      id: group.id,
-      name: group.name,
-      lastMessage: `${group.memberCount || group._count?.members || 0} members • Last activity: ${new Date(group.updatedAt).toLocaleDateString()}`,
-      time: new Date(group.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      unread: false,
-      avatar: "",
-      isGroup: true
-    }))
+    const groupItems: DisplayItem[] = myGroups.map(group => {
+      const updatedAt = new Date(group.updatedAt)
+      return {
+        id: group.id,
+        name: group.name,
+        lastMessage: `${group.memberCount || group._count?.members || 0} members • Last activity: ${updatedAt.toLocaleDateString()}`,
+        time: updatedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        unread: false,
+        avatar: "",
+        isGroup: true,
+        latestAt: updatedAt.getTime(),
+      }
+    })
 
     let data: DisplayItem[] = []
     
-    switch (activeTab) {
-      case "groups":
-        data = groupItems
-        break
-      case "unread":
-        data = mockChats.filter(chat => chat.unread)
-        break
-      case "favorites":
-        data = [] // Implement favorites functionality
-        break
-      default:
-        data = [...mockChats, ...groupItems]
-    }
+    // With backend integration, we show only groups for now
+    data = groupItems
 
     // Filter by search query
     if (searchQuery.trim()) {
@@ -111,6 +74,9 @@ export function ChatSidebar({ selectedChat, onSelectChat, onShowDiscoverGroups, 
         item.lastMessage.toLowerCase().includes(searchQuery.toLowerCase())
       )
     }
+
+    // Sort by latest message/activity time desc
+    data.sort((a, b) => (b.latestAt ?? 0) - (a.latestAt ?? 0))
 
     return data
   }
@@ -123,20 +89,17 @@ export function ChatSidebar({ selectedChat, onSelectChat, onShowDiscoverGroups, 
   }
 
   return (
-    <div className="w-80 bg-zinc-900 border-r border-zinc-800 flex flex-col">
+    <div className="w-full md:w-80 bg-zinc-900 border-r border-zinc-800 flex flex-col">
       {/* Header */}
       <div className="p-4 border-b border-zinc-800">
         <div className="flex items-center justify-between mb-4">
-          <h1 className="text-xl font-semibold text-white">
-            {activeTab === "groups" ? "My Groups" : "Chats"}
-          </h1>
+          <h1 className="text-xl font-semibold text-white">My Groups</h1>
           {activeTab === "groups" ? (
             <div className="flex gap-2">
               <Button 
                 size="sm" 
-                variant="outline"
                 onClick={onShowDiscoverGroups}
-                className="border-zinc-600 text-zinc-300 hover:bg-zinc-700"
+                className="bg-indigo-500 hover:bg-indigo-600 text-white"
               >
                 <Globe className="h-4 w-4 mr-1" />
                 Discover
@@ -206,7 +169,7 @@ export function ChatSidebar({ selectedChat, onSelectChat, onShowDiscoverGroups, 
                 <p className="mb-2">No results found</p>
                 <p className="text-sm text-gray-500">Try a different search term</p>
               </div>
-            ) : activeTab === "groups" ? (
+            ) : (
               <div>
                 <Users className="h-12 w-12 text-gray-400 mx-auto mb-4" />
                 <p className="mb-2">No groups yet</p>
@@ -214,9 +177,8 @@ export function ChatSidebar({ selectedChat, onSelectChat, onShowDiscoverGroups, 
                 <div className="flex gap-2 justify-center">
                   <Button 
                     size="sm" 
-                    variant="outline"
                     onClick={onShowDiscoverGroups}
-                    className="border-zinc-600"
+                    className="bg-indigo-500 hover:bg-indigo-600 text-white"
                   >
                     Discover Groups
                   </Button>
@@ -229,8 +191,6 @@ export function ChatSidebar({ selectedChat, onSelectChat, onShowDiscoverGroups, 
                   </Button>
                 </div>
               </div>
-            ) : (
-              "No chats available"
             )}
           </div>
         )}
@@ -248,7 +208,17 @@ export function ChatSidebar({ selectedChat, onSelectChat, onShowDiscoverGroups, 
               selectedChat === (item.isGroup ? `group-${item.id}` : item.id) ? "bg-zinc-800" : ""
             )}
           >
-            <Avatar className="h-12 w-12 mr-3">
+            <Avatar 
+              className="h-12 w-12 mr-3"
+              onClick={(e) => {
+                if (item.isGroup) {
+                  e.stopPropagation()
+                  setGroupDialogId(item.id)
+                  setGroupDialogOpen(true)
+                }
+              }}
+              data-testid={item.isGroup ? `group-avatar-${item.id}` : undefined}
+            >
               <AvatarFallback className={cn(
                 "text-white",
                 item.isGroup ? "bg-blue-600" : "bg-zinc-700"
@@ -284,53 +254,22 @@ export function ChatSidebar({ selectedChat, onSelectChat, onShowDiscoverGroups, 
         ))}
       </div>
 
-      {/* Bottom Navigation */}
-      <div className="p-4 border-t border-zinc-800">
-        <div className="flex justify-around">
-          <Button 
-            variant="ghost" 
-            size="sm" 
-            className={cn(
-              "text-gray-400 hover:text-white",
-              activeTab === "all" && "text-white"
-            )}
-            onClick={() => setActiveTab("all")}
-          >
-            <MessageCircle className="h-5 w-5" />
-          </Button>
-          <Button 
-            variant="ghost" 
-            size="sm" 
-            className={cn(
-              "text-gray-400 hover:text-white",
-              activeTab === "groups" && "text-white"
-            )}
-            onClick={() => setActiveTab("groups")}
-          >
-            <Users className="h-5 w-5" />
-          </Button>
-          <Button variant="ghost" size="sm" className="text-gray-400 hover:text-white">
-            <Heart className="h-5 w-5" />
-          </Button>
-          <Button variant="ghost" size="sm" className="text-gray-400 hover:text-white">
-            <Gift className="h-5 w-5" />
-          </Button>
-          <Button 
-            variant="ghost" 
-            size="sm" 
-            className="text-gray-400 hover:text-white"
-            onClick={onShowProfile}
-          >
-            <Settings className="h-5 w-5" />
-          </Button>
-        </div>
-      </div>
 
       {/* Create Group Dialog */}
       <CreateGroupDialog
         open={showCreateDialog}
         onOpenChange={setShowCreateDialog}
         onGroupCreated={handleGroupCreated}
+      />
+
+      {/* Group Details Popup */}
+      <GroupDetailsDialog
+        groupId={groupDialogId}
+        open={groupDialogOpen}
+        onOpenChange={(open) => {
+          setGroupDialogOpen(open)
+          if (!open) setGroupDialogId(null)
+        }}
       />
     </div>
   )
